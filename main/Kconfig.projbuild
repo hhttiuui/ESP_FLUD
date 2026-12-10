@@ -1,0 +1,46 @@
+menu "Fluid panel hardware"
+
+    config FLUID_USE_SPI
+        bool "Enable the external HT16D33A and LSM6DS3TR-C"
+        default n
+        help
+            Enable after wiring the external panel and IMU. With this off
+            the solver and the panel framebuffer still run using demo gravity.
+
+    if FLUID_USE_SPI
+
+        config FLUID_SPI_SCLK
+            int "Shared SPI2 SCLK GPIO"
+            range 0 21
+            default 6
+
+        config FLUID_SPI_MOSI
+            int "Shared SPI2 MOSI GPIO"
+            range 0 21
+            default 7
+
+        config FLUID_SPI_MISO
+            int "IMU MISO GPIO"
+            range -1 21
+            default 5
+            help
+                Use -1 only if the IMU chip select is also disabled.
+
+        config FLUID_SPI_PANEL_CS
+            int "HT16D33A chip select GPIO (-1 to disable)"
+            range -1 21
+            default 10
+
+        config FLUID_SPI_IMU_CS
+            int "LSM6DS3TR-C chip select GPIO (-1 to disable)"
+            range -1 21
+            default 4
+
+        config FLUID_PANEL_BRIGHTNESS
+            int "HT16D33A global brightness"
+            range 0 255
+            default 64
+
+    endif
+
+endmenu
