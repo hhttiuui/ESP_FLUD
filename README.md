@@ -1,23 +1,27 @@
-# ESP32-C3 流体灯移植
+# ESP32-C3 流体灯
 
-首版保留 G3507 的 FLIP/PIC 定点求解器、170 粒子、15×16 面板映射和默认灰度曲线。C3 用软件 Q24 运算，ESP-IDF 的主任务按帧推进模拟，并从原生 USB 输出帧数、FPS、物理步耗时和亮点数。
+工程从 [MSPM0G3507 固件](https://github.com/hhttiuui/MSPM0G3507_FLUID) 移植，使用 ESP-IDF 6.1.1。保留 FLIP/PIC 流体、静态图、文字滚动、图片和动图、几何场景，以及按键切换、亮度、图片朝向、低电保护和串口协议。C3 使用软件 Q24 运算，按键由独立的 5 ms FreeRTOS 任务扫描。
 
-## 编译和初次验证
+## 配置与接线
 
-在 VS Code 打开本目录，运行 **ESP-IDF: Build Your Project**。连接 C3 后选择它的 COM 口和 UART 烧录方式，再运行 **ESP-IDF: Build, Flash and Start a Monitor on Your Device**。默认关闭外部 SPI，`gravity=demo` 表示每两秒切换模拟重力方向。不接点阵和 IMU 也能验证求解器持续运行。
+在 VS Code 打开工程，运行 **ESP-IDF: SDK Configuration Editor**，进入 **Fluid panel hardware**，按实际接线分别启用 SPI、三个按键和电池 ADC。默认关闭这三组外设，USB 串口和软件流体仍可运行。
 
-## 接线和启用
-
-确认模组和原理图后，在 **ESP-IDF: SDK Configuration Editor → Fluid panel hardware** 启用外部 SPI 并设置引脚。下表是配置项的初始值，按实际接线修改。
-
-| 信号 | 默认 C3 GPIO | 接线 |
+| 信号 | 默认 GPIO | 用途 |
 | --- | --- | --- |
-| SCLK | 6 | 点阵 CLK 与 IMU SPC 共用 |
-| MOSI | 7 | 点阵 DIO 与 IMU SDI 共用 |
+| SCLK、MOSI | 6、7 | 点阵与 IMU 共用 SPI2 |
 | MISO | 5 | IMU SDO |
-| CS_LED | 10 | HT16D33A CSB |
-| CS_IMU | 4 | LSM6DS3TR-C CS |
+| CS_LED、CS_IMU | 10、4 | HT16D33A 与 LSM6DS3TR-C 的独立片选 |
+| USER1、USER2、USER3 | 1、3、20 | 内部上拉，按下时接地 |
+| BAT_ADC | 0 | ADC1，连接电池分压中点 |
+| Power hold、Status LED | 默认关闭 | 按实际 PCB 设置 GPIO |
 
-GPIO18/19 用于原生 USB。SPI2 的两个设备各有独立片选，点阵传输满足 CSB 的保持时间。芯片识别值为 `0x6A`，确认 IMU 的屏幕方向与 G3507 相同后再验证倾斜行为。点阵初始全局亮度为 64。原板若仍连接在这些信号上，先隔离 G3507 的输出，再让 C3 驱动总线，并确认电平与电源符合各器件要求。
+GPIO18/19 留给原生 USB。已有 G3507 板如果继续作为外设板使用，要先隔离 G3507 的总线输出，并核对电平与电源。电池分压默认沿用 G3507 的 10 kΩ/10 kΩ，ADC1 以校准后的毫伏值乘 2 换算电池电压。启用 ADC 后，低电确认会执行原有的低电动作。电源保持脚按原版高电平维持供电，确认锁存线路后再配置。
 
-本版覆盖流体、点阵输出、IMU 重力和 USB 日志。按键、电池 ADC、电源锁存、上位机协议、图片和动画存储、手机连接仍待移植。ESP32-C3 实板帧率以 USB 日志测量为准。
+## 编译、连接和验证
+
+1. 在 VS Code 选择 esp32c3 和开发板 COM 口，烧录方式选 **UART**，用 **ESP-IDF: Build Your Project** 和 **ESP-IDF: Flash Your Project**。
+2. 用 Chrome 或 Edge 打开 pc/studio.html，选择同一个串口。原生 USB 运行原 G3507 二进制和文本协议。连接 Studio 前先退出其他串口监视器。
+3. 依次验证流体、按键导航、亮度、图片上传、动画上传后重启恢复、电池电压以及关机。需要 VOFA 遥测时发送 div 1 启用，发送 div 0 关闭。
+4. 默认将原生 USB 留给 Studio 和 VOFA，应用系统控制台已关闭，避免日志混入二进制串口流。
+
+fluid_assets 是独立的 Flash 数据分区。图片和动画保留两个槽及原传输格式，按 ESP 的 4 KiB 扇区重新分区。G3507 芯片里的资源需要用上位机重新上传。

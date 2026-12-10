@@ -1,14 +1,10 @@
 menu "Fluid panel hardware"
 
     config FLUID_USE_SPI
-        bool "Enable the external HT16D33A and LSM6DS3TR-C"
+        bool "Enable external SPI devices"
         default n
-        help
-            Enable after wiring the external panel and IMU. With this off
-            the solver and the panel framebuffer still run using demo gravity.
 
     if FLUID_USE_SPI
-
         config FLUID_SPI_SCLK
             int "Shared SPI2 SCLK GPIO"
             range 0 21
@@ -23,8 +19,6 @@ menu "Fluid panel hardware"
             int "IMU MISO GPIO"
             range -1 21
             default 5
-            help
-                Use -1 only if the IMU chip select is also disabled.
 
         config FLUID_SPI_PANEL_CS
             int "HT16D33A chip select GPIO (-1 to disable)"
@@ -35,12 +29,80 @@ menu "Fluid panel hardware"
             int "LSM6DS3TR-C chip select GPIO (-1 to disable)"
             range -1 21
             default 4
-
-        config FLUID_PANEL_BRIGHTNESS
-            int "HT16D33A global brightness"
-            range 0 255
-            default 64
-
     endif
+
+    config FLUID_PANEL_BRIGHTNESS
+        int "Initial HT16D33A brightness before saved settings"
+        range 0 255
+        default 64
+
+    config FLUID_USE_KEYS
+        bool "Enable three active-low buttons"
+        default n
+
+    if FLUID_USE_KEYS
+        config FLUID_KEY1_GPIO
+            int "USER1 GPIO"
+            range 0 21
+            default 1
+
+        config FLUID_KEY2_GPIO
+            int "USER2 GPIO"
+            range 0 21
+            default 3
+
+        config FLUID_KEY3_GPIO
+            int "USER3 GPIO"
+            range 0 21
+            default 20
+    endif
+
+    config FLUID_USE_BAT_ADC
+        bool "Enable calibrated battery ADC"
+        default n
+        help
+            Enable only with a battery divider connected. The G3507 low-battery
+            confirmation and shutdown behavior use these calibrated readings.
+
+    if FLUID_USE_BAT_ADC
+        config FLUID_BAT_ADC_GPIO
+            int "Battery ADC1 GPIO"
+            range 0 4
+            default 0
+
+        config FLUID_BAT_DIV_NUM
+            int "Battery divider gain numerator"
+            range 1 1000
+            default 2
+
+        config FLUID_BAT_DIV_DEN
+            int "Battery divider gain denominator"
+            range 1 1000
+            default 1
+    endif
+
+    config FLUID_POWER_HOLD_GPIO
+        int "Active-high power latch GPIO (-1 if absent)"
+        range -1 21
+        default -1
+
+    config FLUID_STATUS_LED_GPIO
+        int "Active-high status LED GPIO (-1 if absent)"
+        range -1 21
+        default -1
+
+    choice FLUID_DIAGNOSTIC
+        prompt "Startup mode"
+        default FLUID_DIAGNOSTIC_APP
+
+        config FLUID_DIAGNOSTIC_APP
+            bool "Normal fluid and scene application"
+
+        config FLUID_DIAGNOSTIC_PANEL
+            bool "Panel test"
+
+        config FLUID_DIAGNOSTIC_IMU
+            bool "IMU test"
+    endchoice
 
 endmenu

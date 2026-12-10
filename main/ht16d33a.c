@@ -39,7 +39,7 @@ static void Frame(uint8_t first, const uint8_t *data, uint16_t len)
     for (uint16_t i = 0; i < len; ++i) {
         buffer[i + 1u] = data[i];
     }
-    if (s_status == ESP_OK) {
+    if (s_status == ESP_OK && board_has_panel()) {
         s_status = board_panel_write(buffer, len + 1u);
     }
 }
