@@ -1,0 +1,8 @@
+{
+  "appid": "touristappid",
+  "projectname": "esp-fluid-studio",
+  "compileType": "miniprogram",
+  "libVersion": "3.8.0",
+  "setting": { "es6": true, "urlCheck": true },
+  "packOptions": { "ignore": [{ "type": "file", "value": "README.md" }] }
+}

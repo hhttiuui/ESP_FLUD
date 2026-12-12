@@ -1,0 +1,110 @@
+<view class="shell">
+  <view class="device-bar">
+    <view class="device-title"><view class="lamp {{online ? 'live' : ''}}"></view><text>{{online ? 'ESP-FLUID 已连接' : '设备未连接'}}</text></view>
+    <view class="segment">
+      <button size="mini" class="{{transport === 'ble' ? 'selected' : ''}}" data-transport="ble" disabled="{{busy || online || scanning}}" bindtap="setTransport">蓝牙 LE</button>
+      <button size="mini" class="{{transport === 'wifi' ? 'selected' : ''}}" data-transport="wifi" disabled="{{busy || online || scanning}}" bindtap="setTransport">Wi-Fi</button>
+    </view>
+    <button wx:if="{{online}}" class="wide ghost" disabled="{{busy}}" bindtap="disconnect">断开连接</button>
+    <button wx:elif="{{transport === 'ble'}}" class="wide dark" loading="{{scanning}}" disabled="{{busy || scanning}}" bindtap="scan">搜索 ESP-FLUID</button>
+    <button wx:else class="wide dark" loading="{{busy}}" disabled="{{busy}}" bindtap="connect">连接 ESP-FLUID 热点</button>
+    <view wx:if="{{!online && transport === 'wifi'}}" class="device-note">先在手机 Wi-Fi 设置中连接板子的热点。</view>
+    <button wx:for="{{devices}}" wx:key="deviceId" class="wide ghost" data-device="{{item.deviceId}}" disabled="{{busy || scanning}}" bindtap="connect">{{item.name}}{{item.signal ? ' · ' + item.signal + ' dBm' : ''}}</button>
+  </view>
+
+  <view class="card preview-card">
+    <view class="card-heading"><text>点阵预览</text><text class="meta">15 × 16</text></view>
+    <view class="matrix-wrap">
+      <canvas id="matrix" type="2d" class="matrix"></canvas>
+      <view wx:if="{{mode === 'draw' && previewAngle === 0}}" class="draw-overlay"
+        bindtouchstart="touchStart" catchtouchmove="touchMove" bindtouchend="touchEnd" bindtouchcancel="touchEnd"></view>
+    </view>
+    <view class="line preview-ctrl">
+      <picker range="{{angleNames}}" value="{{previewAngle}}" data-key="previewAngle" data-picker="1" bindchange="setting"><view class="pill">预览方向 · {{angleNames[previewAngle]}}</view></picker>
+      <text wx:if="{{frameCount > 1}}" class="meta">{{frameNumber}} / {{frameCount}}</text>
+      <button wx:if="{{frameCount > 1}}" size="mini" class="ghost" bindtap="togglePlay">{{paused ? '播放' : '暂停'}}</button>
+    </view>
+    <view wx:if="{{rotationHint}}" class="note">{{rotationHint}}</view>
+    <view class="preview-action">
+      <button class="primary" disabled="{{!online || busy || !frameCount}}" bindtap="sendCurrent">发送当前帧</button>
+      <button class="secondary" disabled="{{!frameCount}}" bindtap="exportPng">导出 PNG</button>
+    </view>
+    <view class="status-row">
+      <text class="status {{error ? 'error' : ''}}">{{status}}</text>
+      <button size="mini" class="text-button" disabled="{{!frameCount}}" bindtap="copyHex">复制 HEX</button>
+    </view>
+  </view>
+
+  <view class="card editor-card">
+    <view class="tabs">
+      <button wx:for="{{tabs}}" wx:key="id" class="{{mode === item.id ? 'selected' : ''}}" data-mode="{{item.id}}" bindtap="chooseMode">{{item.label}}</button>
+    </view>
+
+    <block wx:if="{{mode === 'image'}}">
+      <view class="card-heading"><text>导入图片</text><text class="meta">{{imageLabel}}</text></view>
+      <button class="secondary wide" disabled="{{!ready}}" bindtap="chooseImage">选照片或拍一张</button>
+      <view class="options">
+        <button wx:for="{{imageNames}}" wx:key="*this" size="mini" class="{{imageIndex === index && imageLabel === item ? 'selected' : 'ghost'}}" data-index="{{index}}" bindtap="presetImage">{{item}}</button>
+      </view>
+      <view class="split">
+        <picker wx:if="{{imageLabel === '手机图片'}}" range="{{fitNames}}" value="{{fit}}" data-key="fit" data-picker="1" bindchange="setting"><view class="field">缩放 · {{fitNames[fit]}}</view></picker>
+        <picker range="{{angleNames}}" value="{{imageAngle}}" data-key="imageAngle" data-picker="1" bindchange="setting"><view class="field">图片旋转 · {{angleNames[imageAngle]}}</view></picker>
+      </view>
+      <view class="slider-label"><text>亮度</text><text>{{brightness}}%</text></view>
+      <slider min="25" max="200" value="{{brightness}}" block-size="18" activeColor="#356751" data-key="brightness" bindchange="setting"/>
+      <view class="slider-label"><text>对比度</text><text>{{contrast}}%</text></view>
+      <slider min="25" max="250" value="{{contrast}}" block-size="18" activeColor="#356751" data-key="contrast" bindchange="setting"/>
+      <view class="slider-label"><text>反相</text><switch checked="{{invert}}" color="#356751" data-key="invert" bindchange="setting"/></view>
+    </block>
+
+    <block wx:elif="{{mode === 'text'}}">
+      <view class="card-heading">文字位图</view>
+      <input class="field" value="{{text}}" maxlength="80" placeholder="输入要显示的文字" data-key="text" bindinput="setting"/>
+      <view class="slider-label"><text>字号</text><text>{{fontSize}} px</text></view>
+      <slider min="5" max="16" value="{{fontSize}}" block-size="18" activeColor="#356751" data-key="fontSize" bindchange="setting"/>
+      <view class="slider-label"><text>横向滚动</text><switch checked="{{scroll}}" color="#356751" data-key="scroll" bindchange="setting"/></view>
+      <block wx:if="{{scroll}}">
+        <view class="slider-label"><text>滚动速度</text><text>{{textFps}} FPS</text></view>
+        <slider min="4" max="24" value="{{textFps}}" block-size="18" activeColor="#356751" data-key="textFps" bindchange="setting"/>
+      </block>
+    </block>
+
+    <block wx:elif="{{mode === 'draw'}}">
+      <view class="card-heading">点阵画笔</view>
+      <view class="options">
+        <button size="mini" class="{{erasing ? 'ghost' : 'selected'}}" data-tool="pen" bindtap="drawTool">画笔</button>
+        <button size="mini" class="{{erasing ? 'selected' : 'ghost'}}" data-tool="eraser" bindtap="drawTool">橡皮</button>
+        <button size="mini" class="ghost" disabled="{{!canUndo}}" bindtap="undo">撤销</button>
+        <button size="mini" class="ghost" bindtap="clearDrawing">清空</button>
+      </view>
+      <view class="slider-label"><text>笔刷亮度</text><text>{{ink}}</text></view>
+      <slider min="1" max="255" value="{{ink}}" block-size="18" activeColor="#356751" data-key="ink" bindchange="setting"/>
+      <button class="secondary wide" bindtap="imageToDrawing">以当前图片为底稿</button>
+    </block>
+
+    <block wx:else>
+      <view class="card-heading">内置动画</view>
+      <picker range="{{animationNames}}" value="{{animationIndex}}" data-key="animationIndex" data-picker="1" bindchange="setting"><view class="field">{{animationNames[animationIndex]}} · 选择动画</view></picker>
+      <view class="slider-label"><text>播放速度</text><text>{{animationFps}} FPS</text></view>
+      <slider min="2" max="24" value="{{animationFps}}" block-size="18" activeColor="#356751" data-key="animationFps" bindchange="setting"/>
+    </block>
+
+    <view class="divider slider-label"><text>黑白直显</text><switch checked="{{mono}}" color="#356751" data-key="mono" bindchange="setting"/></view>
+    <block wx:if="{{mono}}">
+      <view class="slider-label"><text>黑白阈值</text><text>{{threshold}}</text></view>
+      <slider min="1" max="255" value="{{threshold}}" block-size="18" activeColor="#356751" data-key="threshold" bindchange="setting"/>
+    </block>
+  </view>
+
+  <view class="card flash-card">
+    <view class="card-heading">保存到设备</view>
+    <view class="split">
+      <picker range="{{slotNames}}" value="{{slot}}" data-key="slot" data-picker="1" bindchange="setting"><view class="field">{{slotNames[slot]}}</view></picker>
+      <picker range="{{depthNames}}" value="{{depthIndex}}" data-key="depthIndex" data-picker="1" bindchange="setting"><view class="field">{{depthNames[depthIndex]}}</view></picker>
+    </view>
+    <view class="status-row"><text class="{{frameCount > slotCapacity ? 'error' : 'note'}}">{{frameCount}} / {{slotCapacity}} 帧{{frameCount > slotCapacity ? ' · 超出槽位容量' : ''}}</text></view>
+    <button class="primary wide" disabled="{{!online || busy || !frameCount || frameCount > slotCapacity}}" bindtap="saveSlot">写入所选槽位</button>
+    <view wx:if="{{flashStatus}}" class="flash-progress {{flashError ? 'error' : 'note'}}">{{flashStatus}}</view>
+  </view>
+  <canvas id="work" type="2d" class="scratch"></canvas>
+</view>

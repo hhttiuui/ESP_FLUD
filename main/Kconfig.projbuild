@@ -28,7 +28,7 @@ menu "Fluid panel hardware"
         config FLUID_SPI_IMU_CS
             int "LSM6DS3TR-C chip select GPIO (-1 to disable)"
             range -1 21
-            default 4
+            default 21
     endif
 
     config FLUID_PANEL_BRIGHTNESS
@@ -37,24 +37,24 @@ menu "Fluid panel hardware"
         default 64
 
     config FLUID_USE_KEYS
-        bool "Enable three active-low buttons"
+        bool "Enable active-low buttons"
         default n
 
     if FLUID_USE_KEYS
         config FLUID_KEY1_GPIO
             int "USER1 GPIO"
             range 0 21
-            default 1
+            default 20
 
         config FLUID_KEY2_GPIO
-            int "USER2 GPIO"
-            range 0 21
-            default 3
+            int "USER2 GPIO (-1 if absent)"
+            range -1 21
+            default -1
 
         config FLUID_KEY3_GPIO
             int "USER3 GPIO"
             range 0 21
-            default 20
+            default 4
     endif
 
     config FLUID_USE_BAT_ADC
@@ -103,6 +103,38 @@ menu "Fluid panel hardware"
 
         config FLUID_DIAGNOSTIC_IMU
             bool "IMU test"
+
+        config FLUID_DIAGNOSTIC_BENCH
+            bool "Pure fluid solver benchmark (USB CSV)"
     endchoice
+
+endmenu
+
+menu "Wireless Studio connection"
+
+    config FLUID_WIFI_IMAGES
+        bool "Wi-Fi hotspot for Studio"
+        default n
+
+    config FLUID_WIFI_SSID
+        string "Wi-Fi hotspot name"
+        depends on FLUID_WIFI_IMAGES
+        default "ESP-FLUID"
+
+    config FLUID_WIFI_PASSWORD
+        string "Wi-Fi hotspot password (8 to 63 bytes)"
+        depends on FLUID_WIFI_IMAGES
+        default ""
+        help
+            A valid WPA2 password is required. The hotspot will not start
+            if the password is empty or out of range.
+
+    config FLUID_BLE_IMAGES
+        bool "Bluetooth LE Studio connection"
+        depends on BT_NIMBLE_ENABLED && BT_NIMBLE_SECURITY_ENABLE
+        default n
+        help
+            Exposes the Studio command link over encrypted BLE GATT.
+            Enable Bluetooth, NimBLE and NimBLE Security Manager first.
 
 endmenu

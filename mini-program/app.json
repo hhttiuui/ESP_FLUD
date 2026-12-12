@@ -1,0 +1,10 @@
+{
+  "pages": ["pages/studio/index"],
+  "window": {
+    "navigationBarTitleText": "流体灯工作台",
+    "navigationBarBackgroundColor": "#202724",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#edf0eb"
+  },
+  "style": "v2"
+}

@@ -83,6 +83,7 @@
   dialog p{margin:10px 0;color:var(--muted)}
   dialog .actions{justify-content:flex-end;margin-top:16px}
   .note{font-size:13px;color:var(--muted)}
+  .connection select{font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;padding:6px}
   @media(max-width:760px){.workspace{grid-template-columns:minmax(0,1fr);gap:12px}.preview{grid-row:1} main{padding:22px 15px}.bar{padding:10px 15px;min-height:62px}.connection{gap:7px}.stage{padding-inline:10px}.intro{margin-bottom:15px}}
   @media(max-width:400px){.connection #connectionState{display:none}.actions .button{padding-inline:9px}}
 </style>
@@ -96,12 +97,16 @@
     </div>
     <div class="connection">
       <span id="connectionState" class="note" role="status"><i class="dot"></i><span id="connectionLabel">未连接</span></span>
-      <button class="button" id="connect">连接串口</button>
+      <select id="transport" aria-label="连接方式"><option value="usb">USB 串口</option><option value="wifi">Wi-Fi</option><option value="ble">蓝牙 LE</option></select>
+      <button class="button" id="connect">连接</button>
     </div>
   </div>
 </header>
 <main>
-  <div class="intro"><h1>点阵编辑器</h1><p class="muted">为 MSPM0G3507 的 15 × 16 LED 点阵制作画面。</p></div>
+  <div class="intro"><h1>点阵编辑器</h1><p class="muted">为 MSPM0G3507 的 15 × 16 LED 点阵制作画面。</p>
+    <a id="wifiSerialTest" hidden href="http://192.168.4.1/wifi-test" target="_blank" rel="noopener">Wi-Fi 串口测试 ↗</a>
+    <a id="bleSerialTest" hidden href="../../ESP32C3_hello_world/main/wifi_test.html" target="_blank" rel="noopener">蓝牙串口测试 ↗</a>
+  </div>
   <div class="workspace">
     <section class="card editor" aria-label="素材编辑">
       <div class="tabs" role="tablist" aria-label="素材来源">
@@ -749,68 +754,159 @@ function drawTo(cell) {
   render();
 }
 
-function serialState() {
-  byId('connectionState').classList.toggle('online', Boolean(port));
-  byId('connectionLabel').textContent = port ? '已连接 · 115200' : '未连接';
-  byId('connect').textContent = port ? '断开串口' : '连接串口';
+const studioOverWifi = location.protocol === 'http:' && location.hostname === '192.168.4.1';
+byId('wifiSerialTest').hidden = studioOverWifi;
+byId('bleSerialTest').hidden = studioOverWifi;
+const serviceId = 'fa577820-5b14-4971-92be-0d2027a30001';
+const packetId = 'fa577820-5b14-4971-92be-0d2027a30002';
+const transport = byId('transport');
+transport.querySelector('[value=wifi]').disabled = !studioOverWifi;
+transport.querySelector('[value=ble]').disabled = !navigator.bluetooth;
+if (studioOverWifi) transport.value = 'wifi';
+let wifiOnline = false;
+let bleDevice = null;
+let blePacket = null;
+
+function hasLink() {
+  return Boolean(port?.writable || wifiOnline || bleDevice?.gatt.connected);
+}
+
+function connectionState() {
+  const online = hasLink();
+  const name = transport.selectedOptions[0].textContent;
+  byId('connectionState').classList.toggle('online', online);
+  byId('connectionLabel').textContent = online ? '已连接 · ' + name : '未连接';
+  byId('connect').textContent = online ? '断开' : '连接';
   byId('connect').disabled = busy;
+  transport.disabled = busy || online;
   render();
 }
 
-async function toggleSerial() {
+function handleBleDisconnect(event) {
+  if (bleDevice !== event.target) return;
+  bleDevice = null;
+  blePacket = null;
+  if (dialog.open) dialog.close();
+  message('BLE 连接已断开。', true);
+  connectionState();
+}
+
+async function toggleConnection() {
   if (busy) return;
-  if (!navigator.serial) {
-    message('当前浏览器无法访问串口。请用支持 Web Serial 的 Chrome 或 Edge 打开。', true);
-    return;
-  }
   busy = true;
-  serialState();
+  connectionState();
   try {
-    if (port) {
+    if (wifiOnline) {
+      wifiOnline = false;
+    } else if (bleDevice) {
+      const device = bleDevice;
+      bleDevice = null;
+      blePacket = null;
+      device.removeEventListener('gattserverdisconnected', handleBleDisconnect);
+      device.gatt.disconnect();
+    } else if (port) {
       await port.close();
       port = null;
-      message('串口已断开。');
+    } else if (transport.value === 'wifi') {
+      const response = await fetch('/api/link', {cache: 'no-store'});
+      if (!response.ok) throw new Error('设备无线接口不可用');
+      wifiOnline = true;
+    } else if (transport.value === 'ble') {
+      const selected = await navigator.bluetooth.requestDevice({filters:[{services:[serviceId]}]});
+      try {
+        const server = await selected.gatt.connect();
+        const service = await server.getPrimaryService(serviceId);
+        const characteristic = await service.getCharacteristic(packetId);
+        await characteristic.readValue(); // Wait for the encrypted link before sending.
+        blePacket = characteristic;
+        bleDevice = selected;
+        selected.addEventListener('gattserverdisconnected', handleBleDisconnect);
+      } catch (error) {
+        if (selected.gatt.connected) selected.gatt.disconnect();
+        throw error;
+      }
     } else {
+      if (!navigator.serial) throw new Error('请用支持 Web Serial 的浏览器访问 USB 串口');
       const selected = await navigator.serial.requestPort();
       await selected.open({baudRate: 115200, dataBits: 8, stopBits: 1, parity: 'none'});
       port = selected;
-      message('已连接串口，可以发送画面。');
     }
+    message(hasLink() ? '已连接设备，可以发送画面。' : '连接已断开。');
   } catch (error) {
-    if (error.name !== 'NotFoundError') message('串口操作失败：' + error.message, true);
+    if (error.name !== 'NotFoundError') message('连接操作失败：' + error.message, true);
   } finally {
     busy = false;
-    serialState();
+    connectionState();
   }
+}
+
+async function awaitPacket(readStatus) {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const state = await readStatus();
+    if (state === 2) return;
+    if (state === 3) throw new Error('设备拒绝数据包，请确认没有在另一条连接上传资源');
+    if (state !== 1) throw new Error('设备上已查不到这个数据包');
+    await wait(80);
+  }
+  throw new Error('等待设备确认超时');
+}
+
+async function writeWifi(bytes) {
+  const response = await fetch('/api/packet', {
+    method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: bytes,
+  });
+  if (!response.ok) throw new Error('Wi-Fi 发送失败，HTTP ' + response.status);
+  const {id} = await response.json();
+  await awaitPacket(async () => {
+    const result = await fetch('/api/packet?id=' + encodeURIComponent(id), {cache: 'no-store'});
+    if (!result.ok) throw new Error('无法读取设备确认，HTTP ' + result.status);
+    return (await result.json()).status;
+  });
+}
+
+async function writeBle(channel, bytes) {
+  await channel.writeValueWithResponse(Uint8Array.of(1));
+  for (let offset = 0; offset < bytes.length; offset += 19) {
+    const chunk = bytes.subarray(offset, offset + 19);
+    const fragment = new Uint8Array(1 + chunk.length);
+    fragment[0] = 2;
+    fragment.set(chunk, 1);
+    await channel.writeValueWithResponse(fragment);
+  }
+  await channel.writeValueWithResponse(Uint8Array.of(3));
+  await awaitPacket(async () => (await channel.readValue()).getUint8(0));
 }
 
 async function transmit(send) {
   if (busy) return;
-  if (!port?.writable) {
-    message('请先连接设备串口。', true);
+  if (!hasLink()) {
+    message('请先连接设备。', true);
     byId('connect').focus();
     return;
   }
   const activePort = port;
+  const channel = blePacket;
   busy = true;
-  serialState();
+  connectionState();
   let writer;
   try {
-    writer = activePort.writable.getWriter();
-    await send(async bytes => {
-      if (port !== activePort) throw new Error('设备已断开');
-      await writer.write(bytes);
-    });
-    if (port !== activePort) throw new Error('设备已断开');
+    if (activePort) writer = activePort.writable.getWriter();
+    const write = writer ? bytes => {
+      if (port !== activePort) throw new Error('USB 串口已断开');
+      return writer.write(bytes);
+    } : channel ? bytes => writeBle(channel, bytes) : writeWifi;
+    await send(write);
+    if (!hasLink()) throw new Error('设备已断开');
     message('数据已发送，请在设备上确认。');
   } catch (error) {
     message('发送失败：' + error.message, true);
   } finally {
     writer?.releaseLock();
     busy = false;
-    serialState();
+    connectionState();
   }
 }
+
 
 function sendCurrent() {
   const frame = frames[frameIndex];
@@ -1020,11 +1116,11 @@ byId('copy').addEventListener('click', async () => {
   }
 });
 byId('png').addEventListener('click', exportPng);
-byId('connect').addEventListener('click', toggleSerial);
+byId('connect').addEventListener('click', toggleConnection);
 byId('send').addEventListener('click', sendCurrent);
 byId('save').addEventListener('click', () => {
-  if (!port) {
-    message('请先连接设备串口。', true);
+  if (!hasLink()) {
+    message('请先连接设备。', true);
     byId('connect').focus();
     return;
   }
@@ -1041,9 +1137,10 @@ navigator.serial?.addEventListener('disconnect', event => {
   port = null;
   if (dialog.open) dialog.close();
   message('设备已断开。', true);
-  serialState();
+  connectionState();
 });
 selectImagePreset(0);
+connectionState();
 </script>
 </body>
 </html>

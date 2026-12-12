@@ -1,6 +1,20 @@
 #ifndef VCMD_H
 #define VCMD_H
 
+#include <stdbool.h>
+#include <stdint.h>
+
+#define VCMD_PACKET_MAX (6u + 255u)
+
+typedef enum {
+    VCMD_USB,
+    VCMD_WIFI,
+    VCMD_BLE,
+} vcmd_source_t;
+
+/* One complete original binary packet or one newline-terminated text command. */
+bool VCMD_ReceivePacket(vcmd_source_t source, const uint8_t *packet, uint16_t length);
+
 #include <stdint.h>
 
 /**

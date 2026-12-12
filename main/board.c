@@ -119,14 +119,21 @@ static esp_err_t battery_adc_init(void)
 
 esp_err_t board_init(void)
 {
-    usb_serial_jtag_driver_config_t usb = {.rx_buffer_size = 16384, .tx_buffer_size = 1024};
-    usb_ready = usb_serial_jtag_driver_install(&usb) == ESP_OK;
-
     if (!pins_valid()) {
         return ESP_ERR_INVALID_ARG;
     }
     ESP_RETURN_ON_ERROR(configure_output(CONFIG_FLUID_POWER_HOLD_GPIO, 1), TAG, "power hold");
     power_ready = CONFIG_FLUID_POWER_HOLD_GPIO >= 0;
+
+#ifdef CONFIG_FLUID_USE_SPI
+    /* Keep both slaves deselected from app startup until SPI2 owns their CS pins. */
+    ESP_RETURN_ON_ERROR(configure_output(CONFIG_FLUID_SPI_IMU_CS, 1), TAG, "IMU chip select");
+    ESP_RETURN_ON_ERROR(configure_output(CONFIG_FLUID_SPI_PANEL_CS, 1), TAG, "panel chip select");
+#endif
+
+    usb_serial_jtag_driver_config_t usb = {.rx_buffer_size = 16384, .tx_buffer_size = 1024};
+    usb_ready = usb_serial_jtag_driver_install(&usb) == ESP_OK;
+
     ESP_RETURN_ON_ERROR(configure_output(CONFIG_FLUID_STATUS_LED_GPIO, 0), TAG, "status LED");
 
     status_led_ready = CONFIG_FLUID_STATUS_LED_GPIO >= 0;

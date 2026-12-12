@@ -87,15 +87,61 @@ static uint32_t s_binTick;              /* 收包起始时刻（超时用） */
 static uint8_t  s_binPx[240];
 
 /* 一个完整二进制包到了：解析 + 显示 */
-static void vcmd_bin_dispatch(void)
+static void vcmd_bin_dispatch(const uint8_t *packet);
+
+/* Keep multi-record uploads on the link that sent BEGIN. */
+typedef struct {
+    vcmd_source_t owner;
+    uint32_t last;
+    bool active;
+} upload_link_t;
+
+static upload_link_t image_link;
+static upload_link_t glyph_link;
+
+static bool vcmd_binary(vcmd_source_t source, const uint8_t *packet)
 {
-    uint8_t ver   = s_bin[1];
-    uint8_t flags = s_bin[2];
-    uint8_t rows  = s_bin[3];
-    uint8_t cols  = s_bin[4];
-    uint8_t len   = s_bin[5];
+    uint8_t version = packet[1];
+    upload_link_t *link = NULL;
+    uint8_t begin = 0;
+    if (version >= 5 && version <= 7) {
+        link = &image_link;
+        begin = 5;
+    } else if (version >= 2 && version <= 4) {
+        link = &glyph_link;
+        begin = 2;
+    }
+    if (link) {
+        if (link->active && (uint32_t)(tick_ms - link->last) >= 10000u) {
+            link->active = false;
+        }
+        if ((link->active && link->owner != source) || (!link->active && version != begin)) {
+            dbg.uart.bad++;
+            return false;
+        }
+    }
+    const uint32_t bad_before = dbg.uart.bad;
+    vcmd_bin_dispatch(packet);
+    const bool ok = dbg.uart.bad == bad_before;
+    if (link && version == begin + 2 && packet[5] == 2) {
+        link->active = false;
+    } else if (link && ok) {
+        link->owner = source;
+        link->last = tick_ms;
+        link->active = true;
+    }
+    return ok;
+}
+
+static void vcmd_bin_dispatch(const uint8_t *packet)
+{
+    uint8_t ver   = packet[1];
+    uint8_t flags = packet[2];
+    uint8_t rows  = packet[3];
+    uint8_t cols  = packet[4];
+    uint8_t len   = packet[5];
     uint8_t bpp   = (uint8_t) (flags & 0x03u);
-    const uint8_t *src = &s_bin[VCMD_BIN_HDR];
+    const uint8_t *src = &packet[VCMD_BIN_HDR];
 
     /* ---- 图片/动图槽：三包协议（阶段 3）----
      * BEGIN : A5|5|slot|frames.lo|frames.hi|len=4| bpp, fps.lo, fps.hi, gain
@@ -115,10 +161,10 @@ static void vcmd_bin_dispatch(void)
                 return;
             }
 
-            frames = (uint16_t) ((uint16_t) s_bin[3] | ((uint16_t) s_bin[4] << 8));
-            fps    = (uint16_t) ((uint16_t) s_bin[7] | ((uint16_t) s_bin[8] << 8));
+            frames = (uint16_t) ((uint16_t) packet[3] | ((uint16_t) packet[4] << 8));
+            fps    = (uint16_t) ((uint16_t) packet[7] | ((uint16_t) packet[8] << 8));
 
-            if (FrameScene_StoreBegin(s_bin[2], s_bin[6], frames, fps, s_bin[9]) == 0u) {
+            if (FrameScene_StoreBegin(packet[2], packet[6], frames, fps, packet[9]) == 0u) {
                 dbg.uart.bad++;
             } else {
                 dbg.uart.bin_ok++;
@@ -137,8 +183,8 @@ static void vcmd_bin_dispatch(void)
 
         /* ver == 7：END */
         {
-            uint16_t crc = (uint16_t) ((uint16_t) s_bin[6] |
-                                       ((uint16_t) s_bin[7] << 8));
+            uint16_t crc = (uint16_t) ((uint16_t) packet[6] |
+                                       ((uint16_t) packet[7] << 8));
 
             if ((len != 2u) || (FrameScene_StoreEnd(crc) == 0u)) {
                 dbg.uart.bad++;
@@ -163,25 +209,25 @@ static void vcmd_bin_dispatch(void)
             uint8_t  step, lev;
             uint16_t ms;
 
-            if ((len < 4u) || (s_bin[2] == 0u)) {
+            if ((len < 4u) || (packet[2] == 0u)) {
                 dbg.uart.bad++;
                 return;
             }
 
-            step = s_bin[6];
-            ms   = (uint16_t) ((uint16_t) s_bin[7] | ((uint16_t) s_bin[8] << 8));
-            lev  = s_bin[9];
+            step = packet[6];
+            ms   = (uint16_t) ((uint16_t) packet[7] | ((uint16_t) packet[8] << 8));
+            lev  = packet[9];
 
-            if (GlyphStore_Begin(s_bin[2], (int8_t) s_bin[3], step, ms, lev,
-                                 (uint8_t) (s_bin[4] & 0x01u)) == 0u) {
+            if (GlyphStore_Begin(packet[2], (int8_t) packet[3], step, ms, lev,
+                                 (uint8_t) (packet[4] & 0x01u)) == 0u) {
                 dbg.uart.bad++;
             }
             return;
         }
 
         if (ver == 3u) {                        /* GLYPH */
-            uint8_t w    = s_bin[3];
-            uint8_t h    = s_bin[4];
+            uint8_t w    = packet[3];
+            uint8_t h    = packet[4];
             uint8_t roww = (uint8_t) ((w + 7u) / 8u);
             uint8_t wh[2];
 
@@ -204,8 +250,8 @@ static void vcmd_bin_dispatch(void)
 
         /* ver == 4：END —— 校验 CRC → 落盘 → 立刻播放 */
         {
-            uint16_t crc = (uint16_t) ((uint16_t) s_bin[6] |
-                                       ((uint16_t) s_bin[7] << 8));
+            uint16_t crc = (uint16_t) ((uint16_t) packet[6] |
+                                       ((uint16_t) packet[7] << 8));
 
             if ((len != 2u) || (GlyphStore_CrcOk(crc) == 0u) ||
                 (GlyphStore_Commit() == 0u) ||
@@ -537,7 +583,7 @@ static uint8_t vcmd_feed(char c)
         }
 
         if ((s_binNeed != 0u) && (s_binLen >= s_binNeed)) {
-            vcmd_bin_dispatch();
+            (void)vcmd_binary(VCMD_USB, s_bin);
             s_binLen  = 0u;
             s_binNeed = 0u;
         }
@@ -575,6 +621,35 @@ static uint8_t vcmd_feed(char c)
 
     s_line[s_len++] = c;
     return 0u;
+}
+
+bool VCMD_ReceivePacket(vcmd_source_t source, const uint8_t *packet, uint16_t length)
+{
+    if (!packet || !length || length > VCMD_PACKET_MAX) {
+        return false;
+    }
+    if (packet[0] == VCMD_BIN_MAGIC) {
+        if (length <= VCMD_BIN_HDR || length != VCMD_BIN_HDR + packet[5]) {
+            return false;
+        }
+        return vcmd_binary(source, packet);
+    }
+
+    if (length < 2 || length > VCMD_LINE_MAX ||
+        (packet[length - 1] != '\n' && packet[length - 1] != '\r')) {
+        return false;
+    }
+    char line[VCMD_LINE_MAX];
+    for (uint16_t i = 0; i < length - 1; ++i) {
+        if (packet[i] == '\n' || packet[i] == '\r' || packet[i] == 0) {
+            return false;
+        }
+        line[i] = (char)packet[i];
+    }
+    line[length - 1] = '\0';
+    const uint32_t before = dbg.uart.cmds;
+    vcmd_exec(line);
+    return dbg.uart.cmds != before;
 }
 
 const char *VCMD_GetString(void)

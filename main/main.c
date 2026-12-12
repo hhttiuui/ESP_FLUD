@@ -10,6 +10,14 @@
 #include "power.h"
 #include "sdkconfig.h"
 
+#if CONFIG_FLUID_DIAGNOSTIC_BENCH
+void FluidBenchmark_Run(void);
+
+void app_main(void)
+{
+    FluidBenchmark_Run();
+}
+#else
 static void key_worker(void *arg)
 {
     (void)arg;
@@ -45,3 +53,4 @@ void app_main(void)
     App_Run();
 #endif
 }
+#endif

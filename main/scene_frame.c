@@ -36,6 +36,7 @@
  */
 #include "clock.h"              /* tick_ms */
 #include "scenes.h"
+#include "esp_timer.h"
 #include "led_matrix.h"
 #include "flash_store.h"
 #include "debug.h"
@@ -71,6 +72,7 @@ static uint32_t s_rotationSince;
 /* ==================== 上传会话 ==================== */
 
 static uint8_t  s_upActive;
+static int64_t  s_upLastActivity;
 static uint8_t  s_upSlot;
 static uint8_t  s_upBpp;
 static uint8_t  s_upGain;
@@ -391,6 +393,14 @@ uint8_t FrameScene_PlaySlot(uint8_t idx)
 
 /* ==================== 对外：上传会话 ==================== */
 
+uint8_t FrameScene_UploadBusy(void)
+{
+    if (s_upActive && (esp_timer_get_time() - s_upLastActivity >= 10000000LL)) {
+        s_upActive = 0u;
+    }
+    return s_upActive;
+}
+
 uint8_t FrameScene_StoreBegin(uint8_t slot, uint8_t bpp, uint16_t frames,
                               uint16_t fpsX10, uint8_t gain)
 {
@@ -411,6 +421,7 @@ uint8_t FrameScene_StoreBegin(uint8_t slot, uint8_t bpp, uint16_t frames,
     }
 
     s_upActive = 1u;
+    s_upLastActivity = esp_timer_get_time();
     s_upSlot   = slot;
     s_upBpp    = bpp;
     s_upGain   = gain;
@@ -437,7 +448,7 @@ static uint8_t img_erase_to(uint32_t end)
 
 uint8_t FrameScene_StoreData(const uint8_t *p, uint8_t len)
 {
-    if ((s_upActive == 0u) || (len == 0u) || ((len & 7u) != 0u)) {
+    if ((FrameScene_UploadBusy() == 0u) || (len == 0u) || ((len & 7u) != 0u)) {
         return 0u;                          /* 长度必须是 8 的倍数，见文件头说明 */
     }
     if ((s_upAddr + (uint32_t) len) > s_upEnd) {
@@ -452,6 +463,7 @@ uint8_t FrameScene_StoreData(const uint8_t *p, uint8_t len)
 
     s_upCrc = FlashStore_Crc16(s_upCrc, p, (uint32_t) len);
     s_upAddr += (uint32_t) len;
+    s_upLastActivity = esp_timer_get_time();
     return 1u;
 }
 
@@ -462,7 +474,7 @@ uint8_t FrameScene_StoreEnd(uint16_t crc)
     uint16_t h;
     uint16_t i;
 
-    if (s_upActive == 0u) {
+    if (FrameScene_UploadBusy() == 0u) {
         return 0u;
     }
     s_upActive = 0u;

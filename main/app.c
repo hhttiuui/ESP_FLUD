@@ -55,6 +55,7 @@
 #include "lsm6ds3trc.h"
 #include "power.h"
 #include "vcmd.h"
+#include "wireless_link.h"
 #include "vofa.h"
 #include "glyph_store.h"
 #include "flash_store.h"
@@ -1607,6 +1608,7 @@ static void App_Init(void)
 void App_Run(void)
 {
     App_Init();
+    WirelessLink_Start();
 
     for (;;) {
 
@@ -1622,6 +1624,8 @@ void App_Run(void)
         VCMD_Tick();
 
         /* ---- 执行命令：固定在这里生效，不会在推屏中途改显示状态 ---- */
+        App_CmdTask();
+        WirelessLink_Tick();
         App_CmdTask();
 
         /* ---- 输入 + 全局事件 + 当前场景一步 ---- */

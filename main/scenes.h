@@ -96,6 +96,7 @@ void    FrameScene_SetPixels(const uint8_t *px);
 uint8_t FrameScene_SlotCount(void);          /* 有几个有效槽 */
 uint8_t FrameScene_PlaySlot(uint8_t idx);    /* 播第 idx 个**有效槽**（0 基）*/
 
+uint8_t FrameScene_UploadBusy(void);
 uint8_t FrameScene_StoreBegin(uint8_t slot, uint8_t bpp, uint16_t frames,
                               uint16_t fpsX10, uint8_t gain);
 uint8_t FrameScene_StoreData(const uint8_t *p, uint8_t len);   /* len 必须是 8 的倍数 */
